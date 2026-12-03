@@ -1,0 +1,20 @@
+{
+  "name": "campus-night-mode",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Prototype for Swiggy Food for Thought 2.0: helping students and riders meet at the campus gate after the 10 PM cutoff",
+  "type": "module",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "dev": "node --watch server.js",
+    "test": "node --test test/"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.32.2",
+    "express": "^5.3.0"
+  }
+}

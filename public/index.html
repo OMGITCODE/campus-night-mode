@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Campus Night Mode · prototype</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='16' r='15' fill='%23312e81'/%3E%3Cpath d='M20 7a10 10 0 1 0 5 16A8 8 0 0 1 20 7z' fill='%23fbbf24'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="/css/app.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <span class="brand-mark" aria-hidden="true">☾</span>
+      <div>
+        <h1>Campus Night Mode</h1>
+        <p>Food for Thought 2.0 prototype · not an official Swiggy app</p>
+      </div>
+    </div>
+    <nav class="topbar-right" aria-label="Prototype">
+      <div class="seg" role="group" aria-label="Data source">
+        <button data-action="data-mode" data-mode="sample" aria-pressed="true">Sample data</button>
+        <button data-action="data-mode" data-mode="live" aria-pressed="false">Live Swiggy</button>
+      </div>
+      <a class="toplink" href="/setup">Campus setup</a>
+    </nav>
+  </header>
+
+  <main class="stage">
+    <aside class="panel" id="panel" aria-label="Demo controls"></aside>
+
+    <section class="device" aria-label="Student phone">
+      <div class="device-label" id="student-label">Student · ordering app with Night Mode</div>
+      <div class="phone">
+        <div class="phone-bar"><span class="phone-time">9:38</span><span class="phone-icons">5G ▮</span></div>
+        <div class="phone-screen" id="student-screen"></div>
+        <div class="toast-layer"></div>
+      </div>
+    </section>
+
+    <section class="device" id="roommate-device" aria-label="Roommate phone" hidden>
+      <div class="device-label" id="roommate-label">Roommate</div>
+      <div class="phone">
+        <div class="phone-bar"><span class="phone-time">9:38</span><span class="phone-icons">5G ▮</span></div>
+        <div class="phone-screen" id="roommate-screen"></div>
+      </div>
+    </section>
+
+    <section class="device" aria-label="Rider phone">
+      <div class="device-label" id="rider-label">Rider · mock screen</div>
+      <div class="phone rider">
+        <div class="phone-bar"><span class="phone-time">9:38</span><span class="phone-icons">5G ▮</span></div>
+        <div class="phone-screen rider-screen" id="rider-screen"></div>
+      </div>
+    </section>
+  </main>
+
+  <script type="module" src="/js/main.js"></script>
+</body>
+</html>
