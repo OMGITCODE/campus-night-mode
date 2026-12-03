@@ -15,6 +15,7 @@ function screen(el, key, html) {
   if (el.dataset.screen !== key) {
     el.innerHTML = html;
     el.dataset.screen = key;
+    el.__html = undefined;
   }
   return (name) => el.querySelector(`[data-r="${name}"]`);
 }

@@ -1832,3 +1832,361 @@ select {
   color: var(--green);
   font-weight: 700;
 }
+
+/* ---- Menu by Request ------------------------------------------------------- */
+
+.story-switch {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 4px;
+}
+
+.story-switch .seg {
+  display: flex;
+}
+
+.story-switch .seg button {
+  flex: 1;
+  padding: 6px 6px;
+  font-size: 12.5px;
+}
+
+.seg-small button {
+  padding: 4px 10px;
+  font-size: 12px;
+}
+
+.bt-dish {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 0;
+  border-top: 1px solid var(--line);
+}
+
+.bt-dish .tag {
+  margin-top: 0;
+  white-space: nowrap;
+}
+
+.bt-notify {
+  margin-bottom: 10px;
+  padding: 9px 12px;
+  border-radius: 12px;
+  background: var(--night-bg);
+  border: 1px solid var(--night-line);
+  color: var(--night);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.bt-reason {
+  margin: 8px 0;
+  padding: 8px 10px;
+  border-left: 3px solid var(--orange);
+  background: #fff7ed;
+  border-radius: 0 8px 8px 0;
+  font-size: 12.5px;
+}
+
+.bt-reason span {
+  display: block;
+  font-weight: 700;
+  color: var(--orange-ink);
+}
+
+.bt-progress {
+  margin: 8px 0 4px;
+}
+
+.bt-progress .bar.small {
+  margin: 0 0 4px;
+  height: 6px;
+}
+
+.bt-reserve {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  margin-top: 8px;
+}
+
+.bt-reserve .btn {
+  flex: 1;
+}
+
+.bt-sheet {
+  margin: 0 0 10px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  border: 2px solid var(--night-2);
+  background: var(--night-bg);
+}
+
+.bt-sheet .link-btn {
+  display: block;
+  margin: 8px auto 0;
+}
+
+.bt-total {
+  font-size: 15px;
+}
+
+.bt-total b {
+  font-size: 18px;
+}
+
+.bt-refused {
+  margin-bottom: 10px;
+  padding: 9px 12px;
+  border-radius: 12px;
+  background: #fef2f2;
+  border: 1px solid #fecaca;
+  color: var(--danger);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.bt-status p {
+  margin: 6px 0 0;
+}
+
+.bt-status .status-title {
+  font-size: 16px;
+}
+
+.bt-status.ok {
+  border-color: #bbf7d0;
+  background: #f0fdf4;
+}
+
+.bt-status.off {
+  border-color: var(--line);
+  background: #f6f6f9;
+}
+
+.bt-actions {
+  display: flex;
+  gap: 6px;
+  margin-top: 6px;
+}
+
+.bt-count {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 0 8px;
+  padding: 6px 0;
+  font-size: 13px;
+}
+
+.bt-count .bar {
+  grid-column: 1 / -1;
+  margin-top: 4px;
+}
+
+.bt-count.on {
+  font-weight: 700;
+}
+
+.bt-count:not(.on) .bar span {
+  background: #a1a1b5;
+}
+
+.bt-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0 10px;
+}
+
+.bt-field {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  margin: 6px 0;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.bt-field input,
+.bt-field select,
+.bt-field textarea {
+  width: 100%;
+  padding: 6px 8px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--card);
+  color: var(--ink);
+  font-size: 13.5px;
+}
+
+.bt-field textarea {
+  resize: vertical;
+  font: inherit;
+  font-size: 12.5px;
+}
+
+.bt-err {
+  color: var(--danger);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.bt-form .btn {
+  margin-top: 6px;
+}
+
+.bt-stats {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 6px;
+  margin: 4px 0 8px;
+  text-align: center;
+}
+
+.bt-stats div {
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 6px 2px;
+}
+
+.bt-stats b {
+  display: block;
+  font-size: 18px;
+}
+
+.bt-stats span {
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.bt-test {
+  color: var(--danger);
+  font-weight: 600;
+}
+
+.bt-ticket {
+  border: 2px solid var(--green);
+  background: #f0fdf4;
+}
+
+.bt-ticket.off {
+  border: 1px solid var(--line);
+  background: #f6f6f9;
+}
+
+.bt-pack td,
+.bt-pack th {
+  padding: 4px 3px;
+  font-size: 11.5px;
+}
+
+.bt-slot th {
+  padding-top: 8px;
+  color: var(--ink);
+  font-weight: 700;
+}
+
+.runs .bad,
+.rider-screen .bad {
+  color: #f87171;
+  font-weight: 700;
+}
+
+.runs .bad {
+  color: var(--danger);
+}
+
+.r-result.good {
+  margin-top: 8px;
+  padding: 6px 8px;
+  border-radius: 8px;
+  background: #14532d;
+  color: #bbf7d0;
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
+.bt-bag .r-enter {
+  margin-top: 6px;
+}
+
+.bt-handover {
+  margin-top: 10px;
+}
+
+.bt-jumps {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 4px;
+}
+
+.bt-jumps div {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.bt-tests {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 6px;
+}
+
+.bt-tests .btn {
+  white-space: normal;
+  line-height: 1.25;
+}
+
+.bt-tabs {
+  display: flex;
+  margin-top: 6px;
+}
+
+.bt-tabs button {
+  flex: 1;
+}
+
+.bt-logs {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  max-height: 260px;
+  overflow-y: auto;
+  font-size: 12px;
+}
+
+.bt-log {
+  display: grid;
+  grid-template-columns: 58px 44px 1fr;
+  gap: 4px;
+  padding: 4px 0;
+  border-bottom: 1px solid var(--line);
+}
+
+.bt-log-t,
+.bt-log-who {
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+.bt-log em {
+  font-style: normal;
+  font-weight: 700;
+  font-size: 11px;
+  text-transform: uppercase;
+}
+
+.bt-log.refused em {
+  color: var(--danger);
+}
+
+.bt-log.ignored em {
+  color: #92400e;
+}
+
+.bt-run select {
+  flex: 1;
+  min-width: 0;
+  width: 100%;
+}

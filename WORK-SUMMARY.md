@@ -1,15 +1,16 @@
 # Campus Night Mode: what has been done
 
-Swiggy Food for Thought 2.0 · status as of 3 Dec 2026 (roommate pickup added later the same day)
+Swiggy Food for Thought 2.0 · status as of 3 Dec 2026 (roommate pickup and Campus Menu by Request added later the same day)
 
 ## In short
 
 - **Idea:** Campus Night Mode. It plans the gate pickup when a late hostel order can't come in after the campus cutoff (10 PM on our campus).
 - **Prototype:** a working web app in this folder, built on Swiggy MCP, with a simulated rider app. It now follows the team's project brief.
 - **Second scenario:** roommate pickup, added the same day as a separate Sample-data story (see section 3). The pitch still leads with individual gate pickup.
+- **Third scenario:** Campus Menu by Request, also a separate Sample-data story with simulated payments (see section 3). The deck doesn't mention it.
 - **README:** [README.md](README.md) has how to run it, the demo video script, the decisions at the gate and the campus pilot plan.
 - **Business case deck:** 5 slides, private: https://claude.ai/artifact/1pDpzjCFEkSXSKSWAiyQhb. Research numbers are left as `[__]` gaps for the pilot.
-- **Tests:** 37 automated tests, all passing (`npm test`): 22 for the main story and 15 for roommate pickup.
+- **Tests:** 61 automated tests, all passing (`npm test`): 22 for the main story, 15 for roommate pickup and 24 for Menu by Request.
 
 ## 1. Competition facts we built around
 
@@ -85,6 +86,34 @@ Added on 3 Dec from the team's roommate proposal. It's a separate Sample-data st
 
 These are simulated with placeholder timings, not findings.
 
+### Third scenario: Campus Menu by Request
+
+Added on 3 Dec from the team's combined brief, its review and the build guide; [MENU-BY-REQUEST-PLAN.md](MENU-BY-REQUEST-PLAN.md) is the plan it follows. It's a separate Sample-data story (**Story: Menu by request**) and doesn't change the other two.
+
+- **The story:**
+  - Students ask for a Sunday dish on a free request board, and a kitchen answers the top request.
+  - The default offer is litti chokha at ₹89, a minimum of 20, a maximum of 30, reservations by 5 PM, and Main Gate slots from 8 PM.
+  - Meera reserves 2 at 4:40 PM after seeing her pickup: "8:15 PM at Main Gate · 12-minute walk · leave by 8:03 PM".
+- **Three phones:** the student (Meera, with a tab for Aisha), the kitchen (request counts, the offer form, live counts, the prep ticket and packing list), and the gate (the rider, then Ravi the attendant with a PIN keypad).
+- **Rules:**
+  - The minimum, price and reason come from the kitchen's form, so a real quote changes every run.
+  - Nothing is charged until the minimum is reached; then all holds are charged together and there is one prep ticket.
+  - Requests that don't fit are refused in full.
+  - The slot is reserved at approval, and a stale slot is refused with the next one.
+  - The close is strict at 5:00:00 PM.
+  - Each bag has its own PIN, which works only after the handover; bags not collected by 9 PM are marked Not collected.
+- **Saved session:** the quote, the event log and the clock are stored in the browser and replayed, so a refresh can't charge twice.
+
+| Run | Result (default quote) |
+|---|---|
+| Meera's story | 20 paid at 4:40, one ticket, 14 bags, ₹1,780 captured. Meera's bag #14 (8:15 slot) collected at 8:15; her reminder at 8:03, Aisha's at 7:48. Demand: 22 asked, 14 paid (12 of them had asked), 10 who asked didn't pay |
+| Alternate ending: one short | 19 held at 5 PM: every hold released, ₹0 charged, no ticket |
+| Check: a capture fails, the gap fills | 19 paid, then a late buyer makes 20: one ticket, the replayed payment ignored |
+| Check: a capture fails, the gap stays | ₹1,691 captured and refunded, ₹0 net |
+| Quote of 16 at ₹95 | Fills at 16, ₹1,520 captured; the alternate ending stops at 15; the failed run refunds ₹1,425 |
+
+The students, request counts and payments are simulated. ₹1,780 is illustrative spend at the default offer, not new demand.
+
 ### Controls (left panel, Sample data)
 
 - **Night Mode:** On, or Off (today's app).
@@ -138,11 +167,18 @@ These are simulated with placeholder timings, not findings.
 | `public/index.html`, `main.js`, `panel.js`, `app.css` | A third phone, the Story switch, roommate actions, captions and autopilot, and the saved session |
 | `test/roommate.test.js` (new) | 15 tests covering every acceptance check in the roommate brief |
 | `README.md` | New "Roommate pickup" section and roommate pilot research |
+| `public/js/batch.js` (new) | Menu by Request rules: request board, quote checks, reservations and slots, capture at the minimum, one prep ticket, close, bags with PINs and badges, the gate handover and scans, the four scripted runs built from the quote, and saving the session |
+| `public/js/batch-view.js` (new) | Student, kitchen and gate screens, and the panel's controls, event log and results for Menu by Request |
+| `public/js/main.js`, `panel.js`, `roommate-view.js`, `index.html`, `app.css` | The third Story button, Menu by Request actions, captions, autopilot, jumps and the saved session. The rider phone now always redraws when you switch stories, since every story draws into the same element |
+| `test/batch.test.js`, `test/batch-helpers.js` (new) | 24 tests covering the four runs, a 16 at ₹95 quote and every acceptance check in the plan |
+| `README.md` | New "Campus Menu by Request" section: phones, rules, demo runs, pilot questions |
 
 ## 5. What was checked, and what wasn't
 
 **Checked in the browser:**
 
+- all four Menu by Request runs end to end with their captions, and a run with a 16 at ₹95 quote; by hand, a request, posting an offer, the approval sheet, each test control (fail, replay, add, race), the jumps, the drop caption, the handover, wrong and right PINs, a refresh mid-run (same state restored) and switching between the three stories; the layout at 1366 and 1024 px wide;
+- after the Menu by Request changes: the one-order late and early outcomes and the roommate "Second bag delayed" run still give the results above;
 - all three roommate runs end to end; by hand, the invitation card, decline, withdraw, re-offer with a new PIN, wrong and old PINs on the rider keypad, cash on delivery, wing matching, and a page refresh mid-run and after the end;
 - the one-order story still finishes as before;
 - the late and early outcomes end to end, with the brief's times;
@@ -181,6 +217,7 @@ https://claude.ai/artifact/1pDpzjCFEkSXSKSWAiyQhb (private; share or export it o
 5. **Record the prototype video** using the README's demo script. Sample data is enough; Live mode is optional.
 6. **Ask Swiggy or the organisers for MCP access** if you want to show real data, and don't publish anything without Swiggy's approval.
 7. **Replace the placeholder timings** in `public/js/sim.js` once real numbers exist.
+8. **For Menu by Request, get a real kitchen's quote** (price, smallest batch and why) and type it into the kitchen form; the README lists the kitchen and hostel questions. Decide whether it belongs in the pitch: the deck doesn't mention it.
 
 ## 8. How to run
 

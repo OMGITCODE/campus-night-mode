@@ -6,6 +6,7 @@ import { afterLastEntry, gateRuleActive, lastEntry } from './nightmode.js';
 import { KITCHEN } from './sim.js';
 import { mapSvg } from './map.js';
 import { rmControls, rmEligibilityCard, rmResultsCard } from './roommate-view.js';
+import { btControls, btLogCard, btResultsCard } from './batch-view.js';
 
 const SKELETON = `<div data-r="caption"></div>
   <section class="card panel-card" data-r="clock"></section>
@@ -20,15 +21,20 @@ export function renderPanel(el, ctx) {
   }
   const part = (name) => el.querySelector(`[data-r="${name}"]`);
   const { state } = ctx;
-  const roommate = state.dataMode === 'sample' && state.scenario === 'roommate';
+  const sample = state.dataMode === 'sample';
+  const roommate = sample && state.scenario === 'roommate';
+  const batch = sample && state.scenario === 'batch';
   region(part('caption'), caption(ctx));
   region(part('clock'), clockCard(ctx));
   region(
     part('controls'),
-    state.dataMode === 'live' ? liveControls(ctx) : roommate ? rmControls(ctx, scenarioSwitch(state)) : sampleControls(ctx),
+    !sample ? liveControls(ctx) : roommate ? rmControls(ctx, scenarioSwitch(state)) : batch ? btControls(ctx, scenarioSwitch(state)) : sampleControls(ctx),
   );
-  region(part('map'), roommate ? rmEligibilityCard(ctx) : `<div class="panel-title">Campus map <span class="muted">schematic</span></div>${mapSvg(ctx)}`);
-  region(part('results'), roommate ? rmResultsCard(ctx) : results(ctx));
+  region(
+    part('map'),
+    roommate ? rmEligibilityCard(ctx) : batch ? btLogCard(ctx) : `<div class="panel-title">Campus map <span class="muted">schematic</span></div>${mapSvg(ctx)}`,
+  );
+  region(part('results'), roommate ? rmResultsCard(ctx) : batch ? btResultsCard(ctx) : results(ctx));
 }
 
 function caption({ state }) {
@@ -66,12 +72,13 @@ function nightToggle(state, { coin = false } = {}) {
     <button data-action="nightmode" data-on="0" aria-pressed="${!state.nightMode}">Off</button></div></div>${reminder}`;
 }
 
-/** Switches between the one-order story and the roommate pickup scenario. */
+/** Switches between the one-order story, the roommate pickup and Menu by Request. */
 function scenarioSwitch(state) {
-  const rm = state.scenario === 'roommate';
-  return `<div class="field"><span>Story</span><div class="seg" role="group" aria-label="Story">
-    <button data-action="scenario" data-s="single" aria-pressed="${!rm}">One order</button>
-    <button data-action="scenario" data-s="roommate" aria-pressed="${rm}">Roommate pickup</button></div></div>`;
+  const s = state.scenario;
+  return `<div class="field story-switch"><span>Story</span><div class="seg" role="group" aria-label="Story">
+    <button data-action="scenario" data-s="single" aria-pressed="${s === 'single'}">One order</button>
+    <button data-action="scenario" data-s="roommate" aria-pressed="${s === 'roommate'}">Roommate</button>
+    <button data-action="scenario" data-s="batch" aria-pressed="${s === 'batch'}">Menu by request</button></div></div>`;
 }
 
 function sampleControls({ state, clock, campus }) {

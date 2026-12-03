@@ -13,6 +13,26 @@ import { renderPanel } from './panel.js';
 import { esc } from './ui.js';
 import { buildScenario, deriveRoommate, storyPlan, resolvePin, packSession, unpackSession, etaAt, SESSION_KEY, RUNS, PAYMENTS, CAP_MIN } from './roommate.js';
 import { renderCollector, renderOwner, renderRiders, pinTarget, pickedCandidate } from './roommate-view.js';
+import {
+  buildBatch,
+  deriveBatch,
+  storyPlan as batchStoryPlan,
+  previewReserve,
+  packSession as packBatchSession,
+  unpackSession as unpackBatchSession,
+  checkQuote,
+  storyIssue,
+  studentState,
+  DEFAULT_QUOTE,
+  DISHES,
+  DROP_BEFORE_MIN,
+  RUNS as BATCH_RUNS,
+  SESSION_KEY as BATCH_KEY,
+  MEERA,
+  AISHA,
+  ATTENDANT,
+} from './batch.js';
+import { renderBatchStudent, renderKitchen, renderGate, padBag } from './batch-view.js';
 
 const els = {
   panel: document.querySelector('#panel'),
@@ -60,10 +80,32 @@ const state = {
   story: null,
   caption: null,
   toast: null,
-  scenario: 'single', // 'single' (one order) | 'roommate' (roommate pickup), Sample data only
+  scenario: 'single', // 'single' (one order) | 'roommate' (roommate pickup) | 'batch' (Menu by Request), Sample data only
   rm: freshRm(),
   rmRuns: [],
+  bt: freshBt(),
+  btRuns: [],
 };
+
+/** A new Menu by Request session. The run and the kitchen's quote carry over; the events don't. */
+function freshBt(keep = {}) {
+  return {
+    run: 'fills',
+    quote: { ...DEFAULT_QUOTE },
+    day: todayAt('00:00'),
+    events: [],
+    seq: 0,
+    tab: MEERA, // whose student phone is shown
+    qty: 1,
+    sheet: null, // the "before you approve" preview: { student, qty, slot, slotAt, leaveAt, ... }
+    pinDraft: '',
+    pinFor: null,
+    story: null,
+    moments: new Set(),
+    recorded: false,
+    ...keep,
+  };
+}
 
 /** A new roommate session. Settings carry over; events, the story and the keypad don't. */
 function freshRm(keep = {}) {
@@ -236,6 +278,10 @@ function tick() {
     tickRoommate();
     return;
   }
+  if (isBatch()) {
+    tickBatch();
+    return;
+  }
 
   checkMoments(derive(clock.now()), clock.now());
   runStory(clock.now());
@@ -271,6 +317,7 @@ function render(now, d) {
   const ctx = { state, now, d, campus: state.campus, hostel: hostel(), clock };
   renderPanel(els.panel, ctx);
   renderStudent(els.student, ctx);
+  freeRiderScreen();
   renderRider(els.rider, ctx);
   const hm = fmtTime(now).replace(/ [AP]M$/, '');
   els.times.forEach((el) => {
@@ -280,6 +327,13 @@ function render(now, d) {
   const label = nightOn ? 'Student · ordering app with Night Mode' : 'Student · ordering app today (Night Mode off)';
   setLabels(label, '', 'Rider · mock screen');
   showRoommatePhone(false);
+}
+
+// The other scenarios draw the rider phone from a skeleton; this one renders it whole.
+function freeRiderScreen() {
+  if (!els.rider.dataset.screen) return;
+  delete els.rider.dataset.screen;
+  els.rider.__html = undefined;
 }
 
 function setLabels(student, roommate, rider) {
@@ -330,15 +384,16 @@ function resetRm() {
 }
 
 function setScenario(s) {
-  if (!isSample() || s === state.scenario || !['single', 'roommate'].includes(s)) return;
+  if (!isSample() || s === state.scenario || !['single', 'roommate', 'batch'].includes(s)) return;
+  const was = state.scenario;
   state.scenario = s;
   state.story = null;
   state.caption = null;
+  if (was === 'roommate') clearRmSession();
+  if (was === 'batch') clearBtSession();
   if (s === 'roommate') resetRm();
-  else {
-    clearRmSession();
-    resetDemo();
-  }
+  else if (s === 'batch') resetBt();
+  else resetDemo();
 }
 
 function playRmStory() {
@@ -534,6 +589,333 @@ function restoreRmSession() {
   }
   clock = new SimClock(saved.now + shift);
   showToast(`Restored your roommate session at ${fmtTime(saved.now + shift)}`);
+  return true;
+}
+
+// ---- Menu by Request (third Sample scenario) -------------------------------------------------
+
+const isBatch = () => isSample() && state.scenario === 'batch';
+
+let btCache = { key: null, sc: null };
+function btScenario() {
+  const c = state.campus;
+  const key = [state.bt.run, state.bt.day, JSON.stringify(c.hostels), c.gateName, c.landmark].join('|');
+  if (btCache.key !== key) btCache = { key, sc: buildBatch({ base: state.bt.day, campus: c, run: state.bt.run }) };
+  return btCache.sc;
+}
+
+const btDerive = (now = clock.now()) => deriveBatch(btScenario(), state.bt.events, now);
+
+/** Records a user action with the next sequence number. Times never go backwards. */
+function btEvent(e, t = clock.now()) {
+  const last = state.bt.events.at(-1)?.t ?? -Infinity;
+  const seq = state.bt.seq++;
+  const ev = { ...e, t: Math.max(t, last), seq, id: `e-${seq}` };
+  state.bt.events.push(ev);
+  return ev;
+}
+
+function resetBt() {
+  const { run, quote } = state.bt;
+  state.bt = freshBt({ run, quote });
+  state.caption = null;
+  clearBtSession();
+  clock.pause();
+  clock.set(btScenario().startAt);
+}
+
+const PREVIEW_REFUSED = {
+  not_open: () => 'No offer is open.',
+  closed: () => 'Reservations are closed.',
+  limit: (p) => `The limit per student leaves room for ${p.allowed} more.`,
+  sold_out: () => 'Sold out.',
+  only_left: (p) => `Only ${p.left} left.`,
+  no_slot: () => 'Every pickup slot is full.',
+};
+
+/** Opens "Before you approve" with the slot, walk and leave time the student would get now. */
+function openSheet(student, qty, v) {
+  const p = previewReserve(v, student, qty);
+  if (!p.ok) {
+    state.bt.sheet = null;
+    showToast(PREVIEW_REFUSED[p.reason]?.(p) ?? 'Not available.');
+    return null;
+  }
+  state.bt.sheet = { student, qty, ...p };
+  state.bt.qty = qty;
+  return state.bt.sheet;
+}
+
+function playBtStory() {
+  const quote = { ...state.bt.quote };
+  const issue = storyIssue(quote);
+  if (issue) {
+    showToast(issue);
+    return;
+  }
+  resetBt();
+  state.bt.story = { i: 0, quote, shown: null, steps: batchStoryPlan(btScenario(), quote) };
+  clock.play();
+}
+
+// Runs the autopilot steps that are due. Events are stamped with the step's own
+// time, so the story plays out the same way at any speed.
+function runBtStory(sc, now) {
+  const s = state.bt.story;
+  if (!s) return;
+  while (s.i < s.steps.length && now >= s.steps[s.i].at) {
+    const step = s.steps[s.i++];
+    const t = step.at;
+    if (step.ui?.tab) state.bt.tab = step.ui.tab;
+    if (step.ui?.sheet) s.shown = openSheet(state.bt.tab, step.ui.sheet, deriveBatch(sc, state.bt.events, t))?.slot ?? null;
+    for (const e of step.events ?? []) {
+      const v = deriveBatch(sc, state.bt.events, t);
+      const ev = { ...e };
+      if (ev.type === 'reserve' && ev.slot === 'preview') ev.slot = s.shown;
+      if (ev.type === 'payment' && ev.ref === 'last') ev.ref = v.lastPaidRef;
+      if (ev.type === 'scan' && ev.pin === 'own') {
+        const bag = v.bags.find((b) => b.student === ev.student);
+        ev.bagId = bag?.id ?? null;
+        ev.pin = bag?.pin ?? '';
+        delete ev.student;
+        state.bt.pinFor = ev.bagId;
+      }
+      if (ev.type === 'reserve') ev.resId = `${ev.resId ?? ev.student}-${state.bt.seq}`.slice(0, 48);
+      btEvent(ev, t);
+    }
+    if (step.ui?.sheet === null) state.bt.sheet = null;
+    if (step.jump != null && step.jump > clock.now()) clock.set(step.jump);
+    if (step.note) {
+      const v = deriveBatch(sc, state.bt.events, t);
+      for (const key of NOTE_MOMENTS[step.note] ?? []) state.bt.moments.add(key);
+      pauseFor(btCaption(step.note, sc, v, t));
+    }
+    if (step.end) {
+      state.bt.story = null;
+      clock.pause();
+      return;
+    }
+    if (!clock.running || step.jump != null) return;
+  }
+}
+
+// Story notes that stand in for the captions manual play would show.
+const NOTE_MOMENTS = { ticket: ['ticket'], filled: ['ticket'], closed: ['closed'], drop: ['drop'] };
+
+const sumQty = (list) => list.reduce((n, r) => n + r.qty, 0);
+const inr = (n) => `₹${Math.round(n).toLocaleString('en-IN')}`;
+
+function btCaption(note, sc, v, t) {
+  const T = fmtTime(t);
+  const o = v.offer;
+  const gate = state.campus.gateName;
+  const meera = studentState(v, MEERA);
+  const sh = state.bt.sheet;
+  const dish = DISHES[state.bt.story?.quote.dish ?? state.bt.quote.dish]?.name ?? 'the dish';
+  const failed = v.res.find((r) => r.status === 'failed');
+  switch (note) {
+    case 'intro':
+      return `${T} · Sunday. The request board opens: students ask for a dish they'd like tonight. Asking is free and holds nothing.`;
+    case 'requested':
+      return `${T} · Meera asks for ${dish.toLowerCase()}. Nothing is charged or held; she'll be notified if a kitchen posts it.`;
+    case 'demand': {
+      const counts = [...v.board].sort((a, b) => b.students.length - a.students.length).map((d) => `${d.students.length} for ${d.name.toLowerCase()}`);
+      return `${T} · The kitchen reads the board: ${counts.join(', ')} (sample counts). It answers the top request with an offer.`;
+    }
+    case 'posted':
+      return `${T} · The kitchen posts ${o.dishName.toLowerCase()} at ${inr(o.price)} all-in: minimum ${o.min}, maximum ${o.max}, reservations until ${fmtTime(o.deadlineAt)}. The ${v.counts.requested} students who asked are notified, and the kitchen's reason for the minimum is on the offer.`;
+    case 'preview':
+      return sh
+        ? `${T} · ${v.counts.active} of ${o.min} portions are reserved, nothing charged yet. Before approving ${inr(sh.total)}, Meera sees her pickup: ${fmtTime(sh.slotAt)} at ${gate}, a ${sh.walkMin}-minute walk, leave by ${fmtTime(sh.leaveAt)}.`
+        : `${T} · Meera opens the offer.`;
+    case 'ticket':
+      return `${T} · Meera's 2 portions bring the total to ${o.min}, so every hold is charged at once and the kitchen gets one prep ticket for ${v.ticket?.qty ?? v.counts.paid} portions.`;
+    case 'held':
+      return `${T} · Meera's 2 portions make ${v.counts.active} reserved, ${o.min - v.counts.active} short of ${o.min}. Nothing is charged yet.`;
+    case 'failed':
+      return `${T} · The minimum is reached and payments are taken, but ${failed ? sc.people[failed.student].name : 'one student'}'s card fails: ${v.counts.paid} paid, no ticket yet. Meera's phone: "${inr(meera.paidQty * o.price)} paid · ${o.min - v.counts.paid} more ${o.min - v.counts.paid === 1 ? 'portion' : 'portions'} needed by ${fmtTime(o.deadlineAt)}".`;
+    case 'filled': {
+      const late = [...v.res].reverse().find((r) => r.status === 'paid' && r.student !== MEERA);
+      return `${T} · ${late ? sc.people[late.student].name : 'A student'} reserves 1 and is charged at once, taking the place the failed payment freed: ${v.counts.paid} paid, and the prep ticket is issued.`;
+    }
+    case 'replay':
+      return `${T} · The last payment arrives a second time. It's ignored: no second charge, and still one prep ticket.`;
+    case 'closed': {
+      if (v.outcome === 'ran') {
+        return `${T} · Reservations close. The ticket is frozen at ${v.ticket.qty} portions and ${v.bags.length} bags are labelled by slot, each with its own PIN and badge.`;
+      }
+      if (v.refunds.length) {
+        const paidQty = sumQty(v.res.filter((r) => r.status === 'refunded'));
+        return `${T} · Nobody filled the gap: the batch expires at ${paidQty}/${o.min} and ${inr(v.money.refunded)} is refunded (simulated). Net charged ${inr(v.money.net)}, no ticket.`;
+      }
+      const heldQty = sumQty(v.res.filter((r) => r.status === 'released'));
+      return `${T} · Reservations close at ${heldQty}/${o.min}. Every hold is released and nobody is charged. Each student sees that the batch didn't reach ${o.min}.`;
+    }
+    case 'aisha': {
+      const a = studentState(v, AISHA);
+      return `${T} · Aisha's bag is in the ${fmtTime(a.slotAt)} slot and her walk from ${a.hostelName} takes ${a.walkMin} minutes, so her reminder goes out now.`;
+    }
+    case 'drop':
+      return `${T} · The rider reaches ${gate} with ${v.bags.length} bags, ${DROP_BEFORE_MIN} minutes before the first slot.`;
+    case 'transfer':
+      return `${T} · The rider hands every bag to ${ATTENDANT}, the gate attendant, and leaves after ${Math.round((v.transferAt - v.arrivedAt) / MIN)} minutes. Each bag still needs its own PIN.`;
+    case 'reminder':
+      return `${T} · Meera's reminder: leave now for the ${fmtTime(meera.slotAt)} slot. It's a ${meera.walkMin}-minute walk from ${meera.hostelName}.`;
+    case 'collected':
+      return `${T} · ${ATTENDANT} matches Meera's ${badgeLabel(meera.bag.badge)} badge and enters her PIN: bag #${meera.bag.label} is collected.`;
+    case 'repeat':
+      return `${T} · The same PIN is entered again. It's refused and shows the original ${fmtTime(meera.bag.collectedAt)} collection, so a bag can't be handed over twice.`;
+    default:
+      return T;
+  }
+}
+
+// Pauses for what happens on its own when you play without the story.
+function btMoments(sc, v, now) {
+  const m = state.bt.moments;
+  const once = (key, text) => {
+    if (m.has(key)) return;
+    m.add(key);
+    pauseFor(text);
+  };
+  const o = v.offer;
+  if (!o) return;
+  if (v.ticket) once('ticket', `${fmtTime(v.ticket.issuedAt)} · ${v.ticket.qty} portions are paid, the minimum of ${o.min}: the kitchen gets one prep ticket.`);
+  if (v.closedAt) once('closed', btCaption('closed', sc, v, v.closedAt));
+  if (v.arrivedAt) once('drop', btCaption('drop', sc, v, v.arrivedAt));
+  if (v.endedAt && v.outcome === 'ran') {
+    const left = v.bags.filter((b) => b.notCollected).length;
+    once(
+      'end',
+      `${fmtTime(v.endedAt)} · Pickup closes. ${v.result.collected} of ${v.bags.length} bags collected${left ? `; ${left} not collected, kept by ${v.transferAt ? ATTENDANT : 'the rider'}. No automatic refund` : ''}.`,
+    );
+  }
+}
+
+function tickBatch() {
+  const sc = btScenario();
+  runBtStory(sc, clock.now());
+  const now = clock.now();
+  const v = deriveBatch(sc, state.bt.events, now);
+  if (!state.bt.story) btMoments(sc, v, now);
+  if (state.bt.sheet && v.phase !== 'open') state.bt.sheet = null;
+  if (v.done && !state.bt.recorded) {
+    state.bt.recorded = true;
+    state.btRuns = [...state.btRuns.slice(-5), v.result];
+  }
+  saveBtSession(sc, now);
+  renderBatch(now, v, sc);
+}
+
+function renderBatch(now, v, sc) {
+  const ctx = { state, now, v, sc, campus: state.campus, clock };
+  renderPanel(els.panel, ctx);
+  renderBatchStudent(els.student, ctx);
+  renderKitchen(els.roommate, ctx);
+  renderGate(els.rider, ctx);
+  const hm = fmtTime(now).replace(/ [AP]M$/, '');
+  els.times.forEach((el) => {
+    if (el.textContent !== hm) el.textContent = hm;
+  });
+  const p = sc.people[state.bt.tab];
+  setLabels(`${p.name} · student, ${p.hostelName}`, 'Kitchen · partner app (mock)', v.transferAt ? `${ATTENDANT} · gate attendant (mock)` : 'Rider · mock screen');
+  showRoommatePhone(true);
+}
+
+/** Students who haven't reserved yet, for the panel's test controls. Aisha is kept for the story. */
+function freeStudents(v, sc) {
+  const used = new Set(v.res.map((r) => r.student));
+  return sc.pool.filter((id) => !used.has(id) && id !== AISHA);
+}
+
+function addReservation() {
+  const sc = btScenario();
+  const v = btDerive();
+  if (v.phase !== 'open') return showToast('Reservations are not open.');
+  const id = freeStudents(v, sc)[0];
+  if (!id) return showToast('Every sample student has reserved.');
+  btEvent({ type: 'reserve', student: id, qty: 1, resId: `${id}-${state.bt.seq}` });
+  showToast(`${sc.people[id].name} reserves 1 portion`);
+}
+
+// Fills to one below the maximum, then two students ask for the last portion in the same second.
+function raceForLast() {
+  const sc = btScenario();
+  const t = clock.now();
+  let v = btDerive(t);
+  const o = v.offer;
+  if (v.phase !== 'open' || v.counts.left < 1) return showToast('Reservations are not open.');
+  for (const id of freeStudents(v, sc)) {
+    if (v.counts.left <= 1) break;
+    btEvent({ type: 'reserve', student: id, qty: Math.min(o.perBuyer, v.counts.left - 1), resId: `${id}-${state.bt.seq}` }, t);
+    v = btDerive(t);
+  }
+  const [a, b] = freeStudents(v, sc);
+  if (v.counts.left !== 1 || !b) return showToast('Could not set up the race.');
+  const ea = btEvent({ type: 'reserve', student: a, qty: 1, resId: `${a}-${state.bt.seq}` }, t);
+  const eb = btEvent({ type: 'reserve', student: b, qty: 1, resId: `${b}-${state.bt.seq}` }, ea.t);
+  showToast(`${sc.people[a].name} (#${ea.seq}) and ${sc.people[b].name} (#${eb.seq}) ask for the last portion in the same second`);
+}
+
+const QUOTE_NUMBERS = new Set(['price', 'min', 'max', 'perBuyer', 'slots']);
+function setQuoteField(field, value) {
+  const q = state.bt.quote;
+  if (!(field in DEFAULT_QUOTE)) return;
+  if (QUOTE_NUMBERS.has(field)) q[field] = String(value).trim() === '' ? NaN : Number(value);
+  else if (field === 'dish') {
+    if (!DISHES[value]) return;
+    if (q.portion === DISHES[q.dish]?.portion) q.portion = DISHES[value].portion;
+    q.dish = value;
+  } else q[field] = String(value).slice(0, field === 'reason' ? 240 : 60);
+}
+
+// The session is saved in this browser, so a refresh replays the same events:
+// it can't charge twice or bring back a released hold.
+let btSaved = null;
+function saveBtSession(sc, now) {
+  const { run, quote, events, seq } = state.bt;
+  const text = packBatchSession({ run, quote, events, seq, now: Math.floor(now / 1000) * 1000, day: sc.day });
+  if (text === btSaved) return;
+  try {
+    localStorage.setItem(BATCH_KEY, text);
+    btSaved = text;
+  } catch {
+    // Storage may be off (private window); the demo still runs.
+  }
+}
+
+function clearBtSession() {
+  btSaved = null;
+  try {
+    localStorage.removeItem(BATCH_KEY);
+  } catch {
+    // Nothing to clear.
+  }
+}
+
+function restoreBtSession() {
+  let saved = null;
+  try {
+    saved = unpackBatchSession(localStorage.getItem(BATCH_KEY) ?? '');
+  } catch {
+    return false;
+  }
+  if (!saved) return false;
+  // A session saved on another day moves to today.
+  const day = todayAt('00:00');
+  const shift = day - saved.day;
+  state.scenario = 'batch';
+  state.bt = freshBt({ run: saved.run, quote: saved.quote, day, seq: saved.seq, events: saved.events.map((e) => ({ ...e, t: e.t + shift })) });
+  const now = saved.now + shift;
+  const v = deriveBatch(btScenario(), state.bt.events, now);
+  // Captions for what already happened stay quiet after a refresh.
+  if (v.ticket) state.bt.moments.add('ticket');
+  if (v.closedAt) state.bt.moments.add('closed');
+  if (v.arrivedAt) state.bt.moments.add('drop');
+  if (v.endedAt) state.bt.moments.add('end');
+  if (v.done) state.bt.recorded = true;
+  clock = new SimClock(now);
+  showToast(`Restored your Menu by Request session at ${fmtTime(now)}`);
   return true;
 }
 
@@ -1060,9 +1442,11 @@ async function setDataMode(mode) {
   state.caption = null;
   clearInterval(signInTimer);
   state.dataMode = mode;
-  state.scenario = 'single'; // the roommate scenario is Sample data only
+  state.scenario = 'single'; // the roommate and batch scenarios are Sample data only
   state.rm = freshRm({ run: state.rm.run, payment: state.rm.payment, wing: state.rm.wing });
   clearRmSession();
+  state.bt = freshBt({ run: state.bt.run, quote: state.bt.quote });
+  clearBtSession();
   if (mode === 'live') {
     clock = new RealClock();
     resetApp();
@@ -1093,7 +1477,7 @@ const actions = {
     clock.play();
   },
   pause: () => clock.pause(),
-  reset: () => (isRoommate() ? resetRm() : resetDemo()),
+  reset: () => (isRoommate() ? resetRm() : isBatch() ? resetBt() : resetDemo()),
   story: () => playStory(),
   nightmode: (el) => {
     state.nightMode = el.dataset.on === '1';
@@ -1196,6 +1580,67 @@ const actions = {
   'rm-clear-runs': () => {
     state.rmRuns = [];
   },
+  'bt-story': () => playBtStory(),
+  'bt-tab': (el) => {
+    state.bt.tab = el.dataset.id === AISHA ? AISHA : MEERA;
+    state.bt.sheet = null;
+    state.bt.qty = 1;
+  },
+  'bt-request': (el) => {
+    if (DISHES[el.dataset.dish]) btEvent({ type: 'request', student: state.bt.tab, dish: el.dataset.dish });
+  },
+  'bt-qty': (el) => {
+    state.bt.qty = Math.max(1, state.bt.qty + Number(el.dataset.d));
+  },
+  'bt-sheet': (el) => openSheet(state.bt.tab, Number(el.dataset.qty) || 1, btDerive()),
+  'bt-sheet-close': () => {
+    state.bt.sheet = null;
+  },
+  'bt-approve': () => {
+    const sh = state.bt.sheet;
+    if (!sh) return;
+    btEvent({ type: 'reserve', student: sh.student, qty: sh.qty, slot: sh.keepsSlot ? null : sh.slot, resId: `${sh.student}-${state.bt.seq}` });
+    state.bt.sheet = null;
+    state.bt.qty = 1;
+  },
+  'bt-cancel': (el) => btEvent({ type: 'cancel', resId: el.dataset.id, student: state.bt.tab }),
+  'bt-post': () => {
+    const quote = { ...state.bt.quote };
+    if (Object.keys(checkQuote(quote)).length) return;
+    btEvent({ type: 'post', quote });
+  },
+  'bt-transfer': () => btEvent({ type: 'transfer' }),
+  'bt-pin-for': (el) => {
+    state.bt.pinFor = el.dataset.id;
+    state.bt.pinDraft = '';
+  },
+  'bt-key': (el) => {
+    const k = el.dataset.key;
+    if (k === 'del') state.bt.pinDraft = state.bt.pinDraft.slice(0, -1);
+    else if (/^\d$/.test(k) && state.bt.pinDraft.length < 4) state.bt.pinDraft += k;
+  },
+  'bt-confirm': () => {
+    const bag = padBag(state, btDerive());
+    if (!bag || state.bt.pinDraft.length !== 4) return;
+    btEvent({ type: 'scan', bagId: bag.id, pin: state.bt.pinDraft });
+    state.bt.pinDraft = '';
+  },
+  'bt-jump': (el) => {
+    const t = Number(el.dataset.t);
+    if (!Number.isFinite(t) || t <= clock.now()) return;
+    clock.set(t);
+    state.caption = null;
+  },
+  'bt-fail': () => btEvent({ type: 'failNext' }),
+  'bt-replay': () => {
+    const ref = btDerive().lastPaidRef;
+    if (ref) btEvent({ type: 'payment', ref });
+  },
+  'bt-add': () => addReservation(),
+  'bt-race': () => raceForLast(),
+  'bt-clear-runs': () => {
+    state.btRuns = [];
+  },
 };
 
 const changes = {
@@ -1230,6 +1675,12 @@ const changes = {
     state.rm.wing = el.checked;
     resetRm();
   },
+  'bt-run': (el) => {
+    if (!BATCH_RUNS[el.value]) return;
+    state.bt.run = el.value;
+    resetBt();
+  },
+  'bt-quote': (el) => setQuoteField(el.dataset.field, el.value),
 };
 
 function handle(result) {
@@ -1293,7 +1744,7 @@ async function init() {
   resetApp();
   const params = new URLSearchParams(location.search);
   if (params.get('mode') === 'live' || params.get('live') === 'connected') await setDataMode('live');
-  else restoreRmSession();
+  else if (!restoreRmSession()) restoreBtSession();
   tick();
   setInterval(tick, 200);
 }

@@ -11,6 +11,8 @@ A prototype for **Swiggy Food for Thought 2.0** ("What should Swiggy build next 
 
 **A second scenario: roommate pickup.** When two roommates each have a prepaid bag due at the same gate within five minutes of each other, one of them can offer to bring the other's bag back. The owner approves that one order, the offer is capped at five minutes after the collector's rider arrives, and the second bag needs its own single-use PIN. It's a separate Sample-data scenario; the pitch still leads with the individual gate pickup above. See [Roommate pickup](#roommate-pickup-second-scenario).
 
+**A third scenario: Campus Menu by Request.** Students ask for a Sunday dish for free. A kitchen answers the top request with a price, a minimum batch and its reason for that minimum. Students reserve portions for a pickup slot they see before paying. Nothing is charged until the minimum is reached; then everyone is charged at once and the kitchen gets one prep ticket. In the evening the batch goes to the gate, where Night Mode's walking reminder, landmark and badge take over. It's also Sample data only, with simulated payments. See [Campus Menu by Request](#campus-menu-by-request-third-scenario).
+
 > Not an official Swiggy app. The competition rules say prototypes and materials may not be published or shared publicly without Swiggy's approval. Keep this repository and the demo video private until then.
 
 ## Run it
@@ -35,7 +37,7 @@ $env:PORT=3001; npm start
 
 In bash: `PORT=3001 npm start`.
 
-Run the tests with `npm test` (22 tests: the warning window, leave plan, badges, ETA parsing, campus validation and the simulated scenarios below).
+Run the tests with `npm test` (61 tests: the warning window, leave plan, badges, ETA parsing, campus validation, the simulated one-order story, roommate pickup and Menu by Request).
 
 ## What's on screen
 
@@ -43,7 +45,7 @@ Run the tests with `npm test` (22 tests: the warning window, leave plan, badges,
 - **Student phone:** a Swiggy-style ordering flow with Night Mode. The label above it says whether Night Mode is on or off.
 - **Rider phone:** a mock of what the rider would see. Swiggy's rider app isn't available through MCP, so this screen is always simulated.
 
-At the top, **Sample data / Live Swiggy** switches between the built-in story and real Swiggy data. In Sample data, **Story: One order / Roommate pickup** at the top of the controls switches scenario. Roommate pickup shows three phones (collector, bag owner, riders); they fit side by side from about 1366 px wide.
+At the top, **Sample data / Live Swiggy** switches between the built-in story and real Swiggy data. In Sample data, **Story: One order / Roommate / Menu by request** at the top of the controls switches scenario. Roommate pickup shows three phones (collector, bag owner, riders), and Menu by Request shows three (student, kitchen, gate). Three phones fit beside the panel from about 1366 px wide; on narrower screens the panel moves above them.
 
 Controls in Sample mode:
 
@@ -134,6 +136,60 @@ Rohan and Kabir share a room in Hostel B, a 12-minute walk from Main Gate. They 
 Try by hand too: **Collect myself**, **Withdraw**, **Cancel offer**, a wrong or old PIN on the rider keypad, **Payment: cash on delivery** (no offer is possible), and **Wing matching**. The panel's "Who Rohan can invite" table shows each profile and why they can or can't be invited.
 
 The waits are **simulated with placeholder timings**. They are not findings.
+
+## Campus Menu by Request (third scenario)
+
+A kitchen cooks a Sunday dish only if enough portions are prepaid by a deadline. The default offer is litti chokha at ₹89 all-in: a minimum of 20 portions, a maximum of 30, up to 4 per student, reservations until 5 PM and four pickup slots at Main Gate from 8 PM. Everything is **simulated**: the sample students, the request counts, and every hold, payment and refund. It's Sample data only, because Swiggy's MCP tools can't post a batch offer or collect dish requests.
+
+**The phones**
+
+- **Student (Meera, Hostel B, 12-minute walk; a tab switches to Aisha).**
+  - Morning: a free request board (litti chokha, chole bhature, veg biryani) with how many students asked.
+  - Afternoon: "Your request is on", then the offer card with the kitchen's reason for its minimum and the progress toward it. Choosing a quantity opens **Before you approve**: the total, the pickup slot at the gate, the walk, the leave-by time and the cancellation terms, then **Approve simulated hold**.
+  - Her status follows: "Hold ₹178", "₹178 paid · 1 more portion needed by 5:00 PM. If the batch expires, we'll refund ₹178.", Confirmed, Released, Refunded or Payment failed.
+  - Evening: plan to leave / Leave now, the bag number, badge and bag PIN, then the collection time.
+- **Kitchen (mock).**
+  - Request counts per dish, and the offer form: dish, portion, price, minimum, maximum, per student, close time, first slot, slots and "why this minimum". The form checks the quote before posting.
+  - After posting: students who asked, students reserving, portions held and paid, the one prep ticket, then the packing list by slot. If the batch expires, it shows "No prep ticket".
+- **Gate (mock).** The rider app until the batch arrives at 7:55, with **Hand over N bags to Ravi**. After the handover the same phone becomes Ravi's attendant app: a keypad for one bag at a time, and every bag by slot with its collection time. Rider time and attendant time are shown separately.
+- **Panel.**
+  - **Run**, **▶ Play**, and **Jump to**: 11:55 AM, 4:39 PM, 5:00 PM, 7:45 PM, 9:00 PM. Jumps go forward only.
+  - Test controls: **Fail next capture**, **Replay last payment**, **Add one reservation**, **Race for the last portion**.
+  - An event log (#n is the order an action was recorded in; refused and ignored events are marked).
+  - Results: demand, money and pickup.
+
+**Rules**
+
+| Rule | What the prototype does |
+|---|---|
+| Requests | One per student per dish, free, accepted until the offer is posted. A request holds nothing |
+| Capacity | Held and paid portions count against the maximum and against the per-student limit, across repeat reservations. A reservation that doesn't fit is refused in full with the reason ("Only 1 portion left"), never cut down |
+| Slots | 15 minutes apart, 8 bags each. The student sees the slot before approving, and it's reserved at approval. If the slot filled in the meantime, approval is refused and the next free slot is shown. More portions go in the same bag and slot. Cancelled, failed, released and refunded reservations free their place |
+| Payment | Nothing is charged until held + paid portions first reach the minimum. Then every hold is charged at once, and later reservations are charged straight away. A failed charge frees its portions. Cancelling is possible only before payments are taken |
+| Prep ticket | One per batch, issued when paid portions reach the minimum. Later payments update the same ticket. A replayed payment is ignored |
+| Close | Reservations are accepted strictly before the deadline: 4:59:59 PM yes, 5:00:00 PM no. If the minimum is reached, the ticket freezes and each buyer gets one bag, labelled by slot, with its own PIN and badge. If not, holds are released and payments refunded |
+| Gate | The batch reaches the gate 5 minutes before the first slot. A bag PIN works only after the rider hands the bags to the attendant. A wrong PIN keeps the bag; a repeat scan shows the first collection time. At 9 PM (15 minutes after the last slot starts), bags still waiting are marked Not collected, with no automatic refund |
+| Walking reminder | Slot time − the walk from the student's hostel, using Night Mode's leave-time rule |
+| Saved session | The quote, the event log and the clock are saved in this browser and replayed. A refresh or a jump forward applies each scheduled moment once, and can't charge twice or bring back a released hold |
+
+**Demo runs** (panel: **Run**, then **▶ Play**; default quote, 20× speed and **Pause at key moments** work well)
+
+| Run | What happens | Result |
+|---|---|---|
+| Meera's story (the video) | 9:30 AM Meera asks for litti chokha. At 11:55 the kitchen reads the board: 22 for litti chokha, 9 for chole bhature, 6 for veg biryani. At noon it posts the offer. 13 students reserve 18 portions. At 4:39 Meera sees "2 × ₹89 = ₹178 · 8:15 PM at Main Gate · 12-minute walk · leave by 8:03 PM", and approves at 4:40: 20 reached, everyone charged, one prep ticket. 5 PM: 14 bags. 7:48 Aisha's reminder (8:00 slot), 7:55 the batch reaches the gate, 7:57 handover to Ravi, 8:03 Meera's reminder, 8:15 bag #14 collected, 8:16 a repeat scan is refused | ₹1,780 captured, ₹0 refunded. Demand: 22 asked, 14 paid (12 had asked, 2 hadn't), 10 who asked didn't pay. At 9 PM, 13 of 14 bags collected |
+| Alternate ending: one short | 12 students reserve 17; Meera's 2 make 19 | 5 PM: every hold released, ₹0 charged, no ticket |
+| Check: a capture fails, the gap fills | 4:40 Kavya's card fails, leaving 19 paid; Meera sees "₹178 paid · 1 more portion needed by 5:00 PM". 4:52 Manav reserves 1 and is charged at once: 20, ticket. 4:53 his payment is replayed | One ticket, ₹1,780, the replay logged as ignored |
+| Check: a capture fails, the gap stays | As above, without Manav | ₹1,691 captured, ₹1,691 refunded, ₹0 net |
+
+**Your own quote.** Type a real kitchen's quote into the kitchen form (say 16 portions at ₹95), and every run rebuilds around it: Meera's story fills at 16 (₹1,520 captured) and the alternate ending stops at 15. The scripted runs need a minimum from 3 to 32, at least 2 per student and a close at 1 PM or later; the panel says when a quote doesn't fit.
+
+Try by hand too: request a dish, post your own offer, reserve and cancel before 20, the four test controls, a jump to 5:00 PM, the handover, a wrong PIN, and a page refresh.
+
+**Pilot questions**
+
+- **For the kitchen:** "At ₹89, would you cook this for 12 students? For 20? What changes for you?" Their smallest batch and why; packed price, capacity, transport runs and packing cost.
+- **For the hostel:** count students who request the dish, who reserve after seeing the price, who pay, and who collect. Ask what each would have eaten or ordered otherwise.
+- **In the pitch:** use the kitchen's actual quote and reason, not the defaults. ₹1,780 is illustrative spend at the default offer, not new demand, and the request counts are sample numbers.
 
 ## What's simulated and what's real
 
@@ -237,6 +293,7 @@ Every simulated number comes from these. Change them once you have field data.
 - **Campus setup** (saved to `data/campus.json`): a 10-minute warning lead, walks of 8 and 12 min for Hostels A and B, and 2 min for the rider from the gate to a hostel.
 - The story restaurant (Night Owl Biryani) takes 12–20 minutes, 16 typical, so a 9:40 PM order reaches the gate at 9:54.
 - `public/js/roommate.js`, `buildScenario`: the roommate riders are due at 10:05 and 10:07 PM (10:20 in the delayed run), and the scenario uses Hostel B's walk. The 5-minute cap (`CAP_MIN`) is a design choice to test, not a measurement.
+- `public/js/batch.js`: `DEFAULT_QUOTE` (₹89, 20 to 30, by 5 PM, slots from 8 PM) stands in until a kitchen quotes. `BAGS_PER_SLOT` (8), `SLOT_GAP_MIN` (15), `DROP_BEFORE_MIN` (5) and `CLOSE_AFTER_MIN` (15) are design choices. The request counts (22, 9, 6) and the scripted reservations are sample numbers.
 
 ## Files
 
@@ -244,7 +301,7 @@ Every simulated number comes from these. Change them once you have field data.
 server.js               Local web server: campus settings, Swiggy sign-in, read-only Swiggy proxy
 lib/campus.js           Default campus and validation of Campus setup
 lib/swiggy-live.js      Swiggy MCP client: OAuth sign-in, read-only tool allowlist
-public/index.html       The demo page (panel, student phone, roommate phone, rider phone)
+public/index.html       The demo page (panel, student phone, middle phone for roommate or kitchen, rider phone)
 public/setup.html       Campus setup page
 public/css/app.css      All styling
 public/js/main.js       App state, demo clock loop, story autopilot, Live polling, field log
@@ -255,6 +312,8 @@ public/js/map.js        Schematic campus map
 public/js/sim.js        Simulation of one order and the kitchen update (placeholder timings)
 public/js/roommate.js   Roommate pickup rules: eligibility, offer window, five-minute cap, passes, PINs, saved session
 public/js/roommate-view.js  Collector, owner and rider screens and panel cards for roommate pickup
+public/js/batch.js      Menu by Request rules: requests, quote checks, reservations, slots, payments, ticket, bags, PINs, scripted runs, saved session
+public/js/batch-view.js Student, kitchen and gate screens and panel cards for Menu by Request
 public/js/nightmode.js  Gate rule, last entry, arrival windows, leave plan, badges, ETA text parsing
 public/js/normalize.js  Turns Swiggy MCP replies into the shapes the UI uses
 public/js/data-sample.js  Made-up restaurants and menus for Sample data
